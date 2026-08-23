@@ -88,7 +88,13 @@ services:
 
   # Cart service
   cart:
-    image: ${IMAGE_NAME}:${DEMO_VERSION}-cart
+    # Build the pinned upstream Cart service with corrected Valkey-facing log
+    # and exception text. The application continues to use the compatible
+    # StackExchange.Redis client library to communicate with Valkey.
+    image: observability-stack-cart:${DEMO_VERSION}-valkey
+    build:
+      context: ./docker-compose/opentelemetry-demo/cart
+      dockerfile: Dockerfile
     container_name: cart
     deploy:
       resources:
@@ -806,4 +812,3 @@ services:
     <<: *network
     restart: "no"
     logging: *logging
-

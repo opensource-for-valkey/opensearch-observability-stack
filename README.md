@@ -532,6 +532,17 @@ docker compose up -d --build
 
 This rebuilds any modified containers and restarts them with the new changes.
 
+The OpenTelemetry Demo Cart service is built locally as
+`observability-stack-cart:<DEMO_VERSION>-valkey`. Its pinned upstream source is
+patched during the build so Cart logs and exceptions refer to Valkey instead
+of using the legacy Redis wording. To rebuild and replace only this service:
+
+```bash
+docker compose build cart
+docker compose up -d --no-deps --force-recreate cart
+docker compose logs --tail=100 cart
+```
+
 ## Contributing
 
 We welcome contributions! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines on:

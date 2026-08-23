@@ -1,0 +1,93 @@
+diff --git a/src/cart/src/cartstore/ValkeyCartStore.cs b/src/cart/src/cartstore/ValkeyCartStore.cs
+index 17f9b05..19a27d7 100644
+--- a/src/cart/src/cartstore/ValkeyCartStore.cs
++++ b/src/cart/src/cartstore/ValkeyCartStore.cs
+@@ -2,6 +2,7 @@
+ // SPDX-License-Identifier: Apache-2.0
+ using System;
+ using System.Linq;
++using System.Net;
+ using System.Threading.Tasks;
+ using Grpc.Core;
+ using StackExchange.Redis;
+@@ -24,6 +25,7 @@ public class ValkeyCartStore : ICartStore
+     private readonly object _locker = new();
+     private readonly byte[] _emptyCartBytes;
+     private readonly string _connectionString;
++    private readonly string _valkeyEndpoints;
+ 
+     private static readonly ActivitySource CartActivitySource = new("OpenTelemetry.Demo.Cart");
+     private static readonly Meter CartMeter = new Meter("OpenTelemetry.Demo.Cart");
+@@ -52,6 +54,7 @@ public class ValkeyCartStore : ICartStore
+         _connectionString = $"{valkeyAddress},ssl=false,allowAdmin=true,abortConnect=false";
+ 
+         _redisConnectionOptions = ConfigurationOptions.Parse(_connectionString);
++        _valkeyEndpoints = string.Join(", ", _redisConnectionOptions.EndPoints.Select(FormatEndpoint));
+ 
+         // Try to reconnect multiple times if the first retry fails.
+         _redisConnectionOptions.ConnectRetry = RedisRetryNumber;
+@@ -88,20 +91,28 @@ public class ValkeyCartStore : ICartStore
+ 
+             if (_logger.IsEnabled(LogLevel.Debug))
+             {
+-                _logger.LogDebug("Connecting to Redis: {connectionString}", _connectionString);
++                _logger.LogDebug("Connecting to Valkey endpoint(s): {valkeyEndpoints}", _valkeyEndpoints);
+             }
+ 
+             _redis = ConnectionMultiplexer.Connect(_redisConnectionOptions);
+ 
+             if (_redis == null || !_redis.IsConnected)
+             {
+-                _logger.LogError("Wasn't able to connect to redis");
++                _logger.LogError(
++                    "Wasn't able to connect to Valkey endpoint(s): {valkeyEndpoints}",
++                    _valkeyEndpoints);
+ 
+-                // We weren't able to connect to Redis despite some retries with exponential backoff.
+-                throw new ApplicationException("Wasn't able to connect to redis");
++                // We weren't able to connect to Valkey despite some retries with exponential backoff.
++                throw new ApplicationException(
++                    $"Wasn't able to connect to Valkey endpoint(s): {_valkeyEndpoints}");
+             }
+ 
+-            _logger.LogInformation("Successfully connected to Redis");
++            if (_logger.IsEnabled(LogLevel.Information))
++            {
++                _logger.LogInformation(
++                    "Successfully connected to Valkey endpoint(s): {valkeyEndpoints}",
++                    _valkeyEndpoints);
++            }
+             var cache = _redis.GetDatabase();
+ 
+             _logger.LogDebug("Performing small test");
+@@ -117,7 +128,12 @@ public class ValkeyCartStore : ICartStore
+             _redis.ConnectionRestored += (_, _) =>
+             {
+                 _isRedisConnectionOpened = true;
+-                _logger.LogInformation("Connection to redis was restored successfully.");
++                if (_logger.IsEnabled(LogLevel.Information))
++                {
++                    _logger.LogInformation(
++                        "Connection to Valkey endpoint(s) {valkeyEndpoints} was restored successfully.",
++                        _valkeyEndpoints);
++                }
+             };
+             _redis.ConnectionFailed += (_, _) =>
+             {
+@@ -129,6 +145,16 @@ public class ValkeyCartStore : ICartStore
+         }
+     }
+ 
++    private static string FormatEndpoint(EndPoint endpoint)
++    {
++        return endpoint switch
++        {
++            DnsEndPoint dnsEndpoint => $"{dnsEndpoint.Host}:{dnsEndpoint.Port}",
++            IPEndPoint ipEndpoint => $"{ipEndpoint.Address}:{ipEndpoint.Port}",
++            _ => endpoint.ToString() ?? "unknown"
++        };
++    }
++
+     public async Task AddItemAsync(string userId, string productId, int quantity)
+     {
+         var stopwatch = Stopwatch.StartNew();
